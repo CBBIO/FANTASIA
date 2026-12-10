@@ -4,11 +4,9 @@ The build prepares GOA and UniProt inputs, loads protein metadata and direct ann
 
 ## Run the build
 
-Use the FANTASIA Python environment, PostgreSQL with [pgvector](https://github.com/pgvector/pgvector), and RabbitMQ with its management plugin on a broker dedicated to the build. The November recipe expects the residue-only pooling implementation from [PIS PR 55](https://github.com/CBBIO/protein-information-system/pull/55) and `esm==3.2.3` for ESM-C. When using a PIS checkout for the fix, put it first on `PYTHONPATH`. Use an isolated environment for the recipe's SDK if your normal FANTASIA environment has a different version.
+Use the FANTASIA Python environment with PIS 3.2.1, PostgreSQL with pgvector, and RabbitMQ with its management plugin on a broker dedicated to the build. The November recipe uses residue-only mean pooling and `esm==3.2.3` for ESM-C. Use an isolated environment for the recipe if your normal FANTASIA environment uses a different SDK version. [pgvector](https://github.com/pgvector/pgvector)
 
 ```bash
-export PYTHONPATH=/path/to/protein-information-system:$PWD
-
 recipe=scripts/reference_database/goa-2026-11.json
 build=reference-builds/goa-2026-11
 pis_config=/path/to/local-pis.yaml

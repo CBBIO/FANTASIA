@@ -31,8 +31,8 @@ size. In particular, uncapped long proteins may require more than the listed
 VRAM. Lookup cost grows with query count, reference rows, embedding dimension,
 selected layers and lookup batch size.
 
-The compressed final-layer and multilayer reference downloads are about 3.1
-and 17.1 GB, respectively. The restored PostgreSQL database is larger, and the
+The compressed GOA November 2026 reference download is about 8.5 GiB.
+The restored PostgreSQL database is larger, and the
 same filesystem may also hold container layers, caches for several PLMs, query
 embeddings, per-protein raw CSVs and consolidated outputs. Therefore, do not
 use compressed download size as the disk allocation.

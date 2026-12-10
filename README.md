@@ -22,7 +22,7 @@ ProstT5, ESM-2, ESM3c, and Ankh3-Large.
 | A standalone local workflow without PostgreSQL or RabbitMQ | [**FANTASIA-Lite**](https://github.com/CBBIO/FANTASIA-Lite) |
 
 Full FANTASIA is not a lightweight demonstration: the recommended reference
-dump is approximately 3.1 GB before database restoration, and the first model
+dump is approximately 8.5 GiB before database restoration, and the first model
 run downloads model weights. Use Lite for classroom, laptop, or simple local
 use when the Full infrastructure is unnecessary.
 
@@ -56,7 +56,7 @@ model `batch_size` after an embedding out-of-memory error and
 `lookup.batch_size` after a lookup out-of-memory error.
 
 The 100/200 GB disk recommendations include headroom beyond the compressed
-3.1/17.1 GB downloads for PostgreSQL restoration, model caches, embeddings,
+8.5 GiB download for PostgreSQL restoration, model caches, embeddings,
 raw per-protein CSVs and consolidated results. Do not size storage from the
 compressed archive alone.
 
@@ -87,12 +87,14 @@ mkdir -p data lookup/{logs,experiments,embeddings}
 
 ### 3. Load the reference database once
 
+Set `REFERENCE_DUMP_URL` to the GOA November 2026 backup URL in [Reference data](#reference-data).
+
 ```bash
 poetry run fantasia initialize \
   --config ./config/prott5_test.yaml \
   --base_directory ./lookup \
   --log_path ./lookup/logs \
-  --embeddings_url 'https://zenodo.org/records/17795871/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layer0.backup?download=1'
+  --embeddings_url "${REFERENCE_DUMP_URL:?Set the GOA November 2026 backup URL}"
 ```
 
 > **Warning:** initialization resets the `public` schema in the configured
@@ -258,9 +260,12 @@ model/layer, use
 
 ## Reference data
 
-- [Final-layer reference, recommended](https://zenodo.org/records/17795871): approximately 3.1 GB download.
-- [Multilayer reference](https://zenodo.org/records/17793273): approximately 17.1 GB download.
+- **GOA November 2026** · `fantasia-goa-2026-11-multilayer.backup` (8.5 GiB). The version-specific Zenodo link is pending publication. One backup covers the final layer, two blocks before the final layer, and layers at 75% and 50% encoder depth.
 - [Versioned benchmark companion dataset](https://doi.org/10.5281/zenodo.20305840).
+
+**Use PIS 3.2.1 with the GOA November 2026 backup.** For an upgrade, restore the new backup into a dedicated database and regenerate any older query embeddings. Mixing vectors generated with different preprocessing or pooling can silently change transferred annotations.
+
+The [previous final-layer record](https://zenodo.org/records/17795871) and [previous multilayer record](https://zenodo.org/records/17793273) are for reproducing runs with the matching earlier code.
 
 The reference database and benchmark outputs are different resources. See the
 [reference-data guide](docs/source/getting_started/reference_data.rst)

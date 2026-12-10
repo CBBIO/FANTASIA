@@ -48,9 +48,9 @@ directory for the reference download, logs, query embeddings, and results.
 3. Load the reference database
 ==============================
 
-Initialization is required once for a new PostgreSQL database. The following
-command downloads the approximately 3.1 GB final-layer reference dataset and
-restores it into PostgreSQL:
+Initialization is required once for a new PostgreSQL database. Set
+``REFERENCE_DUMP_URL`` to the GOA November 2026 backup URL in
+:doc:`reference_data` to download and restore the reference:
 
 .. code-block:: bash
 
@@ -58,7 +58,7 @@ restores it into PostgreSQL:
      --config ./config/prott5_test.yaml \
      --base_directory ./lookup \
      --log_path ./lookup/logs \
-     --embeddings_url 'https://zenodo.org/records/17795871/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layer0.backup?download=1'
+     --embeddings_url "${REFERENCE_DUMP_URL:?Set the GOA November 2026 backup URL}"
 
 .. warning::
 
