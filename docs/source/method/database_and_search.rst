@@ -60,9 +60,8 @@ Examples
 
 .. code-block:: bash
 
-   # Set REFERENCE_DUMP_URL to the GOA November 2026 backup URL.
    fantasia initialize --config ./fantasia/config.yaml \
-     --embeddings_url "${REFERENCE_DUMP_URL:?Set the GOA November 2026 backup URL}"
+     --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
 
 
 Query Embeddings (experiment-local)

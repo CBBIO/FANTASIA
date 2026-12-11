@@ -48,9 +48,9 @@ directory for the reference download, logs, query embeddings, and results.
 3. Load the reference database
 ==============================
 
-Initialization is required once for a new PostgreSQL database. Set
-``REFERENCE_DUMP_URL`` to the GOA November 2026 backup URL in
-:doc:`reference_data` to download and restore the reference:
+Initialize each new PostgreSQL database once. The command below downloads
+and restores the GOA November 2026 backup. See :doc:`reference_data` for
+compatibility and provenance.
 
 .. code-block:: bash
 
@@ -58,7 +58,7 @@ Initialization is required once for a new PostgreSQL database. Set
      --config ./config/prott5_test.yaml \
      --base_directory ./lookup \
      --log_path ./lookup/logs \
-     --embeddings_url "${REFERENCE_DUMP_URL:?Set the GOA November 2026 backup URL}"
+     --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
 
 .. warning::
 

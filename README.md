@@ -4,7 +4,7 @@
 
 # FANTASIA
 
-Current release: **4.1.1**
+Current release: **4.2.0**
 
 **Functional ANnoTAtion based on embedding space SImilArity**
 
@@ -87,14 +87,14 @@ mkdir -p data lookup/{logs,experiments,embeddings}
 
 ### 3. Load the reference database once
 
-Set `REFERENCE_DUMP_URL` to the GOA November 2026 backup URL in [Reference data](#reference-data).
+Download and restore the GOA November 2026 backup from [Zenodo](https://doi.org/10.5281/zenodo.25086406).
 
 ```bash
 poetry run fantasia initialize \
   --config ./config/prott5_test.yaml \
   --base_directory ./lookup \
   --log_path ./lookup/logs \
-  --embeddings_url "${REFERENCE_DUMP_URL:?Set the GOA November 2026 backup URL}"
+  --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
 ```
 
 > **Warning:** initialization resets the `public` schema in the configured
@@ -260,10 +260,10 @@ model/layer, use
 
 ## Reference data
 
-- **GOA November 2026** · `fantasia-goa-2026-11-multilayer.backup` (8.5 GiB). The version-specific Zenodo link is pending publication. One backup covers the final layer, two blocks before the final layer, and layers at 75% and 50% encoder depth.
+- **GOA November 2026** · [`fantasia-goa-2026-11-multilayer.backup`](https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1) (8.5 GiB). One backup covers the final layer, two blocks before the final layer, and layers at 75% and 50% encoder depth. [Zenodo record and SHA-256 checksums](https://doi.org/10.5281/zenodo.25086406)
 - [Versioned benchmark companion dataset](https://doi.org/10.5281/zenodo.20305840).
 
-**Use PIS 3.2.1 with the GOA November 2026 backup.** For an upgrade, restore the new backup into a dedicated database and regenerate any older query embeddings. Mixing vectors generated with different preprocessing or pooling can silently change transferred annotations.
+**Use FANTASIA Full 4.2.0 (PIS 3.2.1) with the GOA November 2026 backup.** For an upgrade, restore the new backup into a dedicated database and regenerate any older query embeddings. Mixing vectors generated with different preprocessing or pooling can silently change transferred annotations.
 
 The [previous final-layer record](https://zenodo.org/records/17795871) and [previous multilayer record](https://zenodo.org/records/17793273) are for reproducing runs with the matching earlier code.
 
