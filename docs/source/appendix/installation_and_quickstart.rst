@@ -2,16 +2,16 @@
 Installation and Quickstart
 ===========================
 
-This quickstart brings up a **local development environment** for FANTASIA:
-database, message broker, and core dependencies. For an end-user installation
-(e.g., via ``pip``), refer to the production deployment section when available.
+This page describes a complete local installation: Python environment,
+database, message broker, reference restore, GPU/CPU selection, and the first
+run. For the shortest runnable path, start with `Quickstart moved <../quickstart.rst>`_.
 
 What you’ll set up
 ==================
 
 - PostgreSQL with the ``pgvector`` extension (Docker)
 - RabbitMQ message broker (Docker)
-- External tools: **MMseqs2** and **Parasail**
+- External tool: **MMseqs2**
 - Python environment managed with **Poetry**
 - (Optional) GPU support: NVIDIA driver + CUDA Toolkit
 
@@ -21,20 +21,21 @@ Prerequisites
 System Requirements
 -------------------
 - **OS**: Linux (Ubuntu recommended)
-- **Python**: 3.10+
+- **Python**: 3.12 (project metadata constrains runtime support to ``>=3.12,<3.13``)
 - **Docker**: installed and running (configured for non-root use)
 
 External Tools
 --------------
 
-MMseqs2 (redundancy filtering and clustering)::
+MMseqs2 (optional query-aware redundancy masking and clustering)::
 
    sudo apt-get update
    sudo apt-get install mmseqs2
 
-Parasail (SIMD-accelerated pairwise alignment)::
-
-   sudo apt-get install parasail
+.. note::
+   ``parasail`` is used for alignment-based post-processing through its Python package.
+   When FANTASIA is installed through its declared Python dependencies, no separate
+   ``parasail`` command-line installation is required.
 
 PostgreSQL client (host-side, v16)
 ----------------------------------
@@ -78,6 +79,12 @@ After installation, the ``fantasia`` CLI entrypoint is available within the Poet
 environment. You can open a Poetry shell (``poetry shell``) or prefix commands with
 ``poetry run``. Examples below assume the CLI is directly available.
 
+.. important::
+
+   The full FANTASIA pipeline accepts both plain and gzip-compressed FASTA
+   inputs. Files ending in ``.gz`` or ``.gzip`` are decompressed on the fly
+   during embedding and do not require manual preparation.
+
 2b) Alternative: install as a package (``pip``)
 ===============================================
 
@@ -112,10 +119,10 @@ RabbitMQ UI: ``http://localhost:15672`` (default credentials: ``guest/guest``).
 4) Configure FANTASIA
 =====================
 
-Use the default workspace path and set permissions::
+Create the example input and working directories. They are not part of the Git
+repository::
 
-   mkdir -p ~/fantasia
-   chmod -R 755 ~/fantasia
+   mkdir -p data lookup/{logs,experiments,embeddings}
 
 Minimal settings in ``fantasia/config.yaml``:
 
@@ -131,6 +138,15 @@ Minimal settings in ``fantasia/config.yaml``:
    rabbitmq_user: guest
    rabbitmq_password: guest
 
+   embedding:
+     device: cuda
+
+   lookup:
+     use_gpu: true
+
+For CPU-only deployments, set ``embedding.device: cpu`` and
+``lookup.use_gpu: false`` before running the pipeline.
+
 .. note::
    If running FANTASIA in a user-defined Docker network with the services,
    you may set hosts to the container names (e.g., ``pgvectorsql`` / ``rabbitmq``).
@@ -138,11 +154,20 @@ Minimal settings in ``fantasia/config.yaml``:
 5) Initialize the database
 ==========================
 
+Download and restore the GOA November 2026 backup. See
+:doc:`../getting_started/reference_data` for compatibility and provenance.
+
 .. code-block:: bash
 
-   poetry run fantasia initialize
+   poetry run fantasia initialize \
+     --config ./config/prott5_test.yaml \
+     --base_directory ./lookup \
+     --log_path ./lookup/logs \
+     --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
 
-During initialization, required embeddings are downloaded and indexed.
+During initialization, the reference dump is downloaded and restored into the
+configured PostgreSQL database. This operation resets the database's ``public``
+schema; use a dedicated FANTASIA database.
 
 5.1) (Optional) Load dumps from the host
 ========================================
@@ -159,19 +184,30 @@ Custom-format dump (``pg_dump -Fc``) with ``pg_restore``::
      -h localhost -p 5432 -U usuario -d BioData \
       sample.dump
 
-6) Run the pipeline (development)
-=================================
+6) Run the bundled example
+==========================
 
 .. code-block:: bash
 
-   poetry run fantasia run
+   poetry run fantasia run \
+     --config ./config/prott5_test.yaml \
+     --input ./data_sample/sample.fasta \
+     --prefix first_search \
+     --base_directory ./lookup \
+     --log_path ./lookup/logs \
+     --device cuda \
+     --limit_per_entry 1
+
+The test config limits execution to 20 sequences. For a complete proteome, use
+``config/prott5_full.yaml`` or set ``limit_execution: 0``.
 
 7) CLI help
 ===========
 
 .. code-block:: bash
 
-   fantasia --help
+   poetry run fantasia --help
+   poetry run fantasia run --help
 
 Notes
 =====

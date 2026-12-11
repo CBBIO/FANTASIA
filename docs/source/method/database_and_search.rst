@@ -25,17 +25,9 @@ FANTASIA **requires** two distinct data streams:
 
 Reference Datasets
 ------------------
-Two packaged reference datasets are available; select one depending on your analysis needs:
-
-- **Main Reference (last layer, default)**
-  Embeddings extracted only from the **final hidden layer** of each PLM.
-  Recommended for most annotation tasks (smaller, faster to load).
-  *Config URL*: https://zenodo.org/records/17167843/files/FANTASIA_UniProt_Sep2025_Last_ExpOnly.dump?download=1
-
-- **Multilayer Reference (intermediate + final layers)**
-  Embeddings extracted from **multiple hidden layers** (including intermediate and final).
-  Suitable for comparative and exploratory analyses requiring layer-wise representations.
-  *Config URL*: https://zenodo.org/records/17151847/files/FANTASIA_UniProt_Sep2025_Final+Interm_ExpOnly.dump?download=1
+The GOA November 2026 backup contains four layers per reference model. See
+:doc:`../getting_started/reference_data` for the download and compatibility
+requirements. Choose layer ``0`` for final-layer lookup.
 
 
 Provisioning Reference Data
@@ -68,16 +60,8 @@ Examples
 
 .. code-block:: bash
 
-   # Initialize with default from YAML (Final layer only)
-   fantasia initialize --config ./fantasia/config.yaml
-
-   # Explicitly use Final layer only (smaller, faster)
    fantasia initialize --config ./fantasia/config.yaml \
-     --embeddings_url https://zenodo.org/records/17167843/files/FANTASIA_UniProt_Sep2025_Last_ExpOnly.dump?download=1
-
-   # Explicitly use Final + intermediate layers (larger, more detailed)
-   fantasia initialize --config ./fantasia/config.yaml \
-     --embeddings_url https://zenodo.org/records/17151847/files/FANTASIA_UniProt_Sep2025_Final+Interm_ExpOnly.dump?download=1
+     --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
 
 
 Query Embeddings (experiment-local)
@@ -101,24 +85,30 @@ Execution flow (layer-aware):
 1. Resolve embedding *types*: match enabled model keys from the YAML config to
    types available in PIS (pulling per-model `distance_threshold` and `batch_size`).
 2. Build lookup tables in memory: per model, load `ids` and `embeddings`
-   (optionally applying taxonomy include/exclude filters).
+   (optionally applying taxonomy include/exclude filters using the exact taxonomy IDs supplied
+   in the config).
 3. Iterate query HDF5: for each accession, for each type and each `layer_k`
    present under ``/accession_*/type_*/layer_*/embedding``, enqueue a task
    (legacy format without layers is also supported).
 4. Distance kernels: compute **cosine** or **euclidean** distances on GPU
-   (PyTorch) or CPU (SciPy), as configured via `use_gpu`.
+   (PyTorch) or CPU (SciPy), as configured via ``lookup.use_gpu``.
+   In the repository defaults, lookup runs on **GPU** with ``lookup.use_gpu: true``.
+   Set it to ``false`` only to force CPU lookup.
 5. Neighbor selection: if a per-model `distance_threshold` is set, filter by
    threshold and then cap to `limit_per_entry`; otherwise, take the top
    `limit_per_entry` nearest neighbors.
-6. Write outputs: store compact RAW per (model, layer, GO). Post-processing
-   computes reliability, scores, and final CSV/TSV artifacts. Results are
+6. Write outputs: store raw per-accession CSV files grouped by model and layer.
+   Post-processing computes reliability, scores, and final CSV/TSV artifacts. Results are
    **not** written back into PIS.
 
 Configuration notes:
 
-- Distance metric is read from: ``embedding.distance_metric`` (``euclidean`` | ``cosine``).
-- Defaults: ``limit_per_entry: 5`` unless overridden.
-- Redundancy (optional): set ``redundancy_filter > 0`` to enable MMseqs2 clustering and exclude same-cluster neighbors during selection.
+- Distance metric is read from: ``lookup.distance_metric`` (``euclidean`` | ``cosine``).
+- The repository default is ``limit_per_entry: 1`` (annotation mode).
+- Redundancy (optional): set ``redundancy_filter > 0`` to enable MMseqs2-based query-aware masking of same-cluster neighbors during selection.
+- This is a heuristic masking step and does **not** guarantee exclusion of all clearly similar donors.
+- If you need stricter leakage control, retrieve more neighbors and apply explicit sequence-identity filtering after lookup.
+- MMseqs2 must be installed separately and available in ``PATH`` when redundancy filtering is enabled.
 
 Configuration Surfaces (DB & Similarity Search only)
 ----------------------------------------------------
@@ -129,12 +119,14 @@ Configuration Surfaces (DB & Similarity Search only)
 
 **Lookup (similarity search)**
 
-- ``embedding.distance_metric`` — ``euclidean`` | ``cosine`` (metric used by the lookup stage).
+- ``lookup.distance_metric`` — ``euclidean`` | ``cosine`` (metric used by the lookup stage).
 - ``limit_per_entry`` — number of nearest neighbors retained per query (per model/layer).
 - ``batch_size`` — lookup processing batch size for distance computation.
-- ``redundancy_filter`` / ``alignment_coverage`` — optional MMseqs2-based redundancy control.
-- ``taxonomy_ids_to_exclude`` / ``taxonomy_ids_included_exclusively`` / ``get_descendants`` — taxonomy filters.
-- ``embedding.models.<ModelKey>.distance_threshold`` — optional per-model cutoff applied before capping to ``limit_per_entry``.
+- ``redundancy_filter`` / ``alignment_coverage`` — optional MMseqs2-based query-aware redundancy masking.
+- ``taxonomy_ids_to_exclude`` / ``taxonomy_ids_included_exclusively`` — taxonomy filters applied
+  to the exact IDs provided.
+- ``get_descendants`` — deprecated and disabled; true is rejected; use an explicit curated list of taxonomy IDs instead.
+- ``embedding.models.<ModelKey>.distance_threshold`` — optional per-model cutoff applied before capping to ``limit_per_entry``. Use ``false`` to disable it.
 
 **Database (PIS)**
 

@@ -48,7 +48,24 @@ Example:
 
 .. code-block:: text
 
-   proteomes_uniprot/UP000000589.fasta    MOUSE_nr100_k1    --redundancy_filter 1.0 --taxonomy_ids_to_exclude 10090,9606
+   proteomes_uniprot/UP000000589.fasta    MOUSE_nr100_k1    --redundancy_filter 1.0 --taxonomy_ids_to_exclude 10090,<additional_mouse_related_taxa>,9606
+
+.. note::
+
+   ``taxonomy_ids_to_exclude`` is matched exactly. If you want to exclude mouse-related donors
+   while ``get_descendants: false`` is kept, include the additional mouse subspecies or related
+   taxa explicitly in the argument list.
+
+.. note::
+
+   The recent application-level updates do not change the overall CESGA array-deployment model.
+   The main changes are: explicit support for ``only_embedding: true``, clearer disabling of
+   ``distance_threshold`` (for example ``false`` instead of legacy ``0``, while keeping backward
+   compatibility), corrected and clarified taxonomy filtering behavior, direct support for
+   plain or gzip-compressed FASTA files, and optional generation
+   of ``query_index_mapping.csv`` for sequence-aware outputs. Existing wrappers should therefore
+   remain structurally valid, but may require small updates if they assume the previous
+   threshold convention or older output expectations.
 
 This file must be located at ``$HOME/fantasia_input_list.txt`` (can be customized).
 
@@ -116,10 +133,10 @@ After a short delay, the pipeline is launched:
 .. code-block:: bash
 
    apptainer exec --nv --bind "$EXECUTION_DIR:/fantasia" "$FANTASIA_IMAGE" \
-       fantasia initialize
+       fantasia initialize --config "$CONFIG_FILE" --base_directory /fantasia
 
    apptainer exec --nv --bind "$EXECUTION_DIR:/fantasia" "$FANTASIA_IMAGE" \
-       fantasia run --input "$INPUT" --prefix "$OUTPUT" $EXTRA
+       fantasia run --config "$CONFIG_FILE" --input "$INPUT" --prefix "$OUTPUT" $EXTRA --base_directory /fantasia
 
 Cleanup
 -------

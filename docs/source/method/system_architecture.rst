@@ -49,7 +49,11 @@ Core Components
 **Lookup, Store & Post-processing (Embedding LookUp)**
 
 - Builds **in-memory lookup tables** per enabled model (IDs + dense arrays) from the ORM layer; supports **cosine** or **euclidean** distance on GPU (PyTorch) or CPU (SciPy).
-- Optional **taxonomy include/exclude** filters (with descendants) and **redundancy filtering** via MMseqs2.
+- Optional **taxonomy include/exclude** filters and **query-aware redundancy masking** via MMseqs2.
+- Taxonomy filtering currently works on the **exact taxonomy IDs** provided in the config.
+- Descendant-based taxonomy expansion is currently disabled; explicit taxonomy IDs must be provided.
+- MMseqs2 masking is heuristic and does **not** guarantee removal of all clearly similar donors; for
+  stricter benchmark-style exclusion, use more neighbors plus explicit identity filtering.
 - Produces experiment-scoped CSV/TSV artifacts (details outside this page).
 
 Packaging & Deployment Targets
@@ -72,11 +76,12 @@ Execution Modes
 ---------------
 - **Full pipeline**: FASTA → per-layer HDF5 → lookup → post-processing (default).
 - **Lookup-only**: skip embedding and point ``embeddings_path`` to an existing HDF5 file.
+- **Embedding-only**: stop after generating ``embeddings.h5`` and skip lookup/post-processing.
 
 Configuration Surfaces (non-exhaustive)
 ---------------------------------------
 - **Embedding**: enabled models, per-model batch size, list of **hidden layers**, device, queue batch size, max sequence length.
-- **Lookup**: distance metric (cosine/euclidean), per-model thresholds, taxonomy filters, redundancy filter (MMseqs2), workers.
+- **Lookup**: distance metric (cosine/euclidean), per-model thresholds, taxonomy filters, redundancy filter (MMseqs2), workers, CPU/GPU selection.
 - **IO & reproducibility**: experiment directory layout and persisted YAML.
 - **Services**: DB connection, message broker endpoints, and optional containerized service startup.
 
@@ -95,4 +100,4 @@ System Workflow Overview
 
 
     ───────────────────────── POST-PROCESSING ────────────────────────────────
-    raw results ──▶ collapse, reliability index, scoring ──▶ final results
+    raw results ──▶ collapse, reliability index, scoring ──▶ summary.csv + optional topgo exports
