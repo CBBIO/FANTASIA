@@ -35,6 +35,24 @@ This file allows you to specify key execution parameters, including:
 
 .. note::
 
+   Taxonomy filters are currently exact-ID based. If you want to exclude a full organism group
+   for benchmarking, provide a manually curated list of the relevant taxonomy IDs instead of
+   relying on descendant expansion.
+
+.. note::
+
+   The recent application-level updates do not change the overall Slurm or array-deployment
+   strategy. The main changes are: explicit support for ``only_embedding: true``, clearer
+   disabling of ``distance_threshold`` (for example ``false`` instead of legacy ``0``, while
+   keeping backward compatibility), corrected and clarified taxonomy filtering behavior,
+   direct support for gzip-compressed FASTA files in embedding and full-pipeline runs,
+   and optional generation of ``query_index_mapping.csv`` for sequence-aware outputs.
+   Existing deployment wrappers should therefore remain structurally valid, but may require
+   small updates if they assume the previous threshold convention or
+   older output expectations.
+
+.. note::
+
    This configuration file is automatically loaded during the execution of ``fantasia run``.
 
 Alternatively, you may override specific parameters directly via the command-line interface (CLI) when invoking FANTASIA. Command-line arguments take precedence over values defined in the configuration file.
@@ -43,7 +61,11 @@ Example:
 
 .. code-block:: bash
 
-    fantasia run --input my_proteins.fasta --prefix TEST_RUN --redundancy_filter 1.0 --taxonomy_ids_to_exclude 9606 --k 5
+    fantasia run --config ./config/prott5_full.yaml \
+      --input my_proteins.fasta --prefix TEST_RUN \
+      --redundancy_filter 1.0 \
+      --taxonomy_ids_to_exclude 9606,<additional_related_taxa> \
+      --limit_per_entry 5
 
 
 HPC Deployment Examples
@@ -56,28 +78,28 @@ CESGA (single job)
 
 Runs **PostgreSQL**, **RabbitMQ**, and the **FANTASIA pipeline** within isolated **Apptainer** containers. All persistent data, cache directories, and outputs are mounted on the **LUSTRE** parallel file system.
 
-📄 See: :doc:`/deployment/cesga_job`
+📄 See: `Single FANTASIA Job Execution on CESGA (GPU + Apptainer) <../deployment/cesga_job.rst>`_
 
 CESGA (job array)
 -----------------
 
 Launches a SLURM array of jobs based on a tab-separated parameter file. Each task executes a separate FANTASIA run with GPU acceleration (A100) using **Apptainer**, with all caches and intermediate files stored under **LUSTRE**.
 
-📄 See: :doc:`/deployment/cesga_array_job`
+📄 See: `Running FANTASIA at CESGA (SLURM + Apptainer + GPU) <../deployment/cesga_array_job.rst>`_
 
 Greisenwald (single job)
 ------------------------
 
 Designed for high-memory, long-running jobs. Uses **Singularity** as container runtime along with pre-loaded environment modules (e.g., ``gcc``, ``hdf5``, ``singularity``). All services (PostgreSQL, RabbitMQ) and containers are launched locally.
 
-📄 See: :doc:`/deployment/greisenwald_job`
+📄 See: `Single FANTASIA Job Execution on Greisenwald HPC (GPU + Singularity) <../deployment/greisenwald_job.rst>`_
 
 Greisenwald (job array)
 -----------------------
 
 Equivalent to the CESGA array version but adapted to **Greisenwald’s scheduler configuration** and Singularity runtime. It allows batch processing via SLURM arrays using HPC-appropriate paths and module setups.
 
-📄 See: :doc:`/deployment/greisenwald_array_job`
+📄 See: `FANTASIA Array Job Execution on Greisenwald HPC (GPU + Singularity) <../deployment/greisenwald_array_job.rst>`_
 
 All deployment scripts can also be found in the official repository:
 

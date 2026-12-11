@@ -56,7 +56,24 @@ Example:
 
 .. code-block:: text
 
-    proteomes_uniprot/UP000000589.fasta    MOUSE_nr100_k1    --redundancy_filter 1.0 --taxonomy_ids_to_exclude 10090,9606
+    proteomes_uniprot/UP000000589.fasta    MOUSE_nr100_k1    --redundancy_filter 1.0 --taxonomy_ids_to_exclude 10090,<additional_mouse_related_taxa>,9606
+
+.. note::
+
+   ``taxonomy_ids_to_exclude`` is matched exactly. If you want to exclude mouse-related donors
+   while ``get_descendants: false`` is kept, include the additional mouse subspecies or related
+   taxa explicitly in the argument list.
+
+.. note::
+
+   The recent application-level updates do not change the overall Greisenwald array-deployment
+   model. The main changes are: explicit support for ``only_embedding: true``, clearer disabling
+   of ``distance_threshold`` (for example ``false`` instead of legacy ``0``, while keeping
+   backward compatibility), corrected and clarified taxonomy filtering behavior, direct support
+   for plain or gzip-compressed FASTA files, and optional
+   generation of ``query_index_mapping.csv`` for sequence-aware outputs. Existing wrappers
+   should therefore remain structurally valid, but may require small updates if they assume the
+   previous threshold convention or older output expectations.
 
 Containers and Paths
 --------------------
@@ -101,10 +118,10 @@ PostgreSQL and RabbitMQ are launched with dedicated folders per job. Then:
 .. code-block:: bash
 
     singularity exec --nv --bind "$FANTASIA_RUN_DIR:/fantasia" "$FANTASIA_SIF" \
-        fantasia initialize
+        fantasia initialize --config "$CONFIG_PATH" --base_directory /fantasia
 
     singularity exec --nv --bind "$FANTASIA_RUN_DIR:/fantasia" "$FANTASIA_SIF" \
-        fantasia run --input "$INPUT" --prefix "$OUTPUT" $EXTRA
+        fantasia run --config "$CONFIG_PATH" --input "$INPUT" --prefix "$OUTPUT" $EXTRA --base_directory /fantasia
 
 Cleanup
 -------
@@ -129,4 +146,3 @@ Logs for each task will be stored as:
 
 - `fantasia_<arrayjobid>_<taskid>.out`
 - `fantasia_<arrayjobid>_<taskid>.err`
-

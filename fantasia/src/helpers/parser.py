@@ -66,18 +66,12 @@ def build_parser():
         ),
         epilog=(
             "Examples:\n"
-            "  Initialize with default from YAML (Final layer only)\n"
+            "  Initialize with the reference URL configured in YAML\n"
             "  fantasia initialize --config ./fantasia/config.yaml\n"
             "\n"
-            "  Explicitly use Final layer only (smaller, faster)\n"
+            "  Set REFERENCE_DUMP_URL to the GOA November 2026 backup URL\n"
             "  fantasia initialize --config ./fantasia/config.yaml \\\n"
-            "    --embeddings_url https://zenodo.org/records/17167843/files/"
-            "FANTASIA_UniProt_Sep2025_Last_ExpOnly.dump?download=1\n"
-            "\n"
-            "  Explicitly use Final + intermediate layers (larger, more detailed)\n"
-            "  fantasia initialize --config ./fantasia/config.yaml \\\n"
-            "    --embeddings_url https://zenodo.org/records/17151847/files/"
-            "FANTASIA_UniProt_Sep2025_Final+Interm_ExpOnly.dump?download=1\n"
+            "    --embeddings_url \"$REFERENCE_DUMP_URL\"\n"
         ),
 
     )
@@ -132,7 +126,6 @@ def build_parser():
             "    --redundancy_coverage 0.7 \\\n"
             "    --threads 8 \\\n"
             "    --taxonomy_ids_to_exclude 559292,6239 \\\n"
-            "    --get_descendants true \\\n"
             "    --log_path ~/fantasia/logs\n"
             "\n"
             "Lookup-only:\n"
@@ -144,7 +137,16 @@ def build_parser():
             "    --only_lookup true \\\n"
             "    --device cpu \\\n"
             "    --redundancy_identity 1.0 \\\n"
-            "    --redundancy_coverage 0.7"
+            "    --redundancy_coverage 0.7\n"
+            "\n"
+            "Embedding-only:\n"
+            "  fantasia run \\\n"
+            "    --config ./fantasia/config.yaml \\\n"
+            "    --input ./data/proteins.fasta \\\n"
+            "    --prefix embedding_only \\\n"
+            "    --base_directory ~/fantasia \\\n"
+            "    --only_embedding true \\\n"
+            "    --device cuda"
         ),
     )
 
@@ -180,6 +182,11 @@ def build_parser():
         type=_boolish,
         help="If true, skip the embedding stage and use --input as an embeddings HDF5.",
     )
+    run.add_argument(
+        "--only_embedding",
+        type=_boolish,
+        help="If true, stop after generating embeddings.h5 and skip the lookup stage.",
+    )
 
     # Embedding / device (models are YAML-only)
     run.add_argument(
@@ -190,7 +197,7 @@ def build_parser():
     run.add_argument(
         "--length_filter",
         type=int,
-        help="Maximum accepted sequence length (maps to embedding.max_sequence_length).",
+        help="Optional truncation length before embedding; 0 disables truncation (maps to embedding.max_sequence_length).",
     )
     run.add_argument(
         "--sequence_queue_package",
@@ -238,7 +245,7 @@ def build_parser():
     run.add_argument(
         "--get_descendants",
         type=_boolish,
-        help="If true, expand taxonomy filtering to include descendants.",
+        help="Deprecated and disabled. True raises an error; provide explicit taxonomy IDs and leave false.",
     )
 
     return parser

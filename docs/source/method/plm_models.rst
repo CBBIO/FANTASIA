@@ -49,7 +49,7 @@ Supported Embedding Models
 Default method configuration for main LookUp table
 ---------------------------------------------------------------------------------------
 The following configuration matches the distributed setup (model keys and layer indices) and the
-runner’s expectations (``distance_metric`` at the top level):
+runner's expectations:
 
 .. code-block:: yaml
 
@@ -64,31 +64,31 @@ runner’s expectations (``distance_metric`` at the top level):
           enabled: true
           batch_size: 1
           layer_index: [0]
-          distance_threshold: 0
+          distance_threshold: false
 
         ESM3c:
           enabled: true
           batch_size: 1
           layer_index: [0]
-          distance_threshold: 0
+          distance_threshold: false
 
         Ankh3-Large:
           enabled: true
           batch_size: 1
           layer_index: [0]
-          distance_threshold: 0
+          distance_threshold: false
 
         ProtT5:
           enabled: true
           batch_size: 1
           layer_index: [0]
-          distance_threshold: 0
+          distance_threshold: false
 
         ProstT5:
           enabled: true
           batch_size: 1
           layer_index: [0]
-          distance_threshold: 0
+          distance_threshold: false
 
 
 Configuration Notes
@@ -98,8 +98,9 @@ Configuration Notes
   model/tokenizer/module.
 - **Hidden-layer selection**: all indices listed under ``layer_index`` are extracted per model; each
   layer is persisted independently in HDF5 and becomes available to lookup.
-- **Distance metric**: set ``distance_metric`` at the **root** of the YAML; the lookup stage reads it
-  from there (not from ``embedding``).
+- **Layer indexing convention**: indices are relative to the output end of the network:
+  ``0 = final/output layer``, ``1 = penultimate layer``, ``2 = second-to-last``, and so on.
+- **Distance metric**: set ``distance_metric`` under ``embedding``; the lookup stage reads it from
+  ``lookup.distance_metric``.
 - **Batching & device**: ``batch_size`` (per model) and global ``device`` control throughput and
   memory pressure during embedding; tune to your hardware budget.
-

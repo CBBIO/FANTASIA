@@ -10,7 +10,8 @@ annotations to query protein sequences based on vector similarity between sequen
 Given an HDF5 file of query embeddings, the component:
   1) Retrieves reference embeddings from a vector-aware relational database.
   2) Computes distances (GPU or CPU) to the references.
-  3) Selects nearest neighbors under configurable thresholds and redundancy filters.
+  3) Selects nearest neighbors under configurable thresholds and optional query-aware
+     redundancy masking.
   4) Expands neighbors into GO-term annotations (preloaded from the DB).
   5) Persists results per query/model/layer and exports TopGO-ready TSV files.
   6) Optionally performs alignment-based post-processing to derive identity/similarity metrics.
@@ -18,7 +19,7 @@ Given an HDF5 file of query embeddings, the component:
 Key features
 ------------
 - Taxonomy filters (include/exclude lists; optional descendant expansion).
-- Redundancy-aware neighbor selection using MMseqs2 clusters.
+- Optional query-aware redundancy masking using MMseqs2 clusters.
 - Support for multiple embedding models with per-model thresholds and layer control.
 - Distance computation on GPU (PyTorch) or CPU (SciPy).
 - Post-processing pipeline (Polars/Pandas) with scoring and summary aggregation.
@@ -57,7 +58,7 @@ Dependencies
 ------------
 Relies on SQLAlchemy models for sequences, proteins and embeddings; GO terms are loaded with
 ``goatools``; distances can be computed with PyTorch or SciPy; aggregation uses Polars/Pandas.
-MMseqs2 is required for redundancy clustering.
+MMseqs2 is required only if query-aware redundancy masking is enabled.
 
 Reference
 ---------
@@ -72,6 +73,7 @@ import subprocess
 import tempfile
 import time
 import traceback
+import csv
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -87,7 +89,7 @@ from scipy.spatial.distance import cdist
 from sqlalchemy import text
 
 # --- Project-specific imports ---
-from fantasia.src.helpers.helpers import compute_metrics, get_descendant_ids
+from fantasia.src.helpers.helpers import compute_metrics
 from protein_information_system.sql.model.entities.embedding.sequence_embedding import (
     SequenceEmbedding,
     SequenceEmbeddingType,
@@ -108,8 +110,8 @@ class EmbeddingLookUp(GPUTaskInitializer):
 
     Features
     --------
-    - Taxonomy-based filtering (include/exclude, optional descendant expansion).
-    - Redundancy-aware neighbor selection (MMseqs2 clusters).
+    - Taxonomy-based filtering (exact-ID include/exclude; descendant expansion is disabled).
+    - Optional query-aware redundancy masking (MMseqs2 clusters).
     - Multiple embedding models with per-model distance thresholds and layer control.
     - Distance computation on GPU (PyTorch) or CPU (SciPy).
     - Optional pairwise alignment post-processing (identity/similarity).
@@ -124,7 +126,9 @@ class EmbeddingLookUp(GPUTaskInitializer):
     Notes
     -----
     - Supported distance metrics: ``"euclidean"`` and ``"cosine"`` (default: **"cosine"**).
-    - Redundancy filtering uses MMseqs2 identity/coverage thresholds when enabled.
+    - MMseqs2-based redundancy masking is query-aware and heuristic: it masks donor sequences
+      assigned to the same MMseqs2 cluster as the query, but does not guarantee exclusion of all
+      clearly similar or high-identity donors.
     - GO annotations are preloaded once from the database and may be constrained by taxonomy filters.
     """
 
@@ -135,8 +139,8 @@ class EmbeddingLookUp(GPUTaskInitializer):
           - Normalizes configuration entries.
           - Initializes paths for embeddings, results, and optional exports.
           - Loads the Gene Ontology DAG.
-          - Optionally generates non-redundant sequence clusters (via MMseqs2).
-          - Sets up taxonomy filters with optional descendant expansion.
+          - Optionally generates MMseqs2 clusters for query-aware redundancy masking.
+          - Sets up exact-ID taxonomy filters.
           - Prepares lazy reference lookups per (model, layer) using an in-memory cache.
           - Loads model definitions and preloads GO annotations.
           - Prepares internal structures for sequence indexing.
@@ -149,24 +153,25 @@ class EmbeddingLookUp(GPUTaskInitializer):
                 - lookup (dict): Optional nested section. If present, its fields are mapped
                   to the flat config (e.g., ``lookup.distance_metric``, ``lookup.batch_size``,
                   ``lookup.redundancy.identity``/``coverage``, taxonomy include/exclude, etc.).
-                - embedding.distance_metric (str): ``"cosine"`` (default) or ``"euclidean"``.
+                - lookup.distance_metric (str): ``"cosine"`` (default) or ``"euclidean"``;
+                  the legacy ``embedding.distance_metric`` path is also accepted.
                 - batch_size (int): Maximum number of queries per batch.
                 - limit_per_entry (int): Maximum neighbors retained per query.
                 - topgo (bool): Whether to produce TopGO-ready exports later.
-                - redundancy_filter (float): Identity threshold for MMseqs2 clustering;
+                - redundancy_filter (float): Identity threshold for MMseqs2 query-aware masking;
                   requires ``alignment_coverage`` and ``threads``.
                 - taxonomy_ids_to_exclude (list[int]): Optional taxonomy IDs to exclude.
                 - taxonomy_ids_included_exclusively (list[int]): Optional allow-list.
-                - get_descendants (bool): If True, expands provided taxonomy IDs to all
-                  descendants before filtering.
+                - get_descendants (bool): Deprecated and disabled; must be false.
                 - lookup_cache_max (int): Max distinct (model, layer) lookups cached in RAM.
             current_date (str): Timestamp suffix for versioning artifacts.
 
         Side Effects:
             - Logs configuration and derived options.
             - Loads GO DAG from ``go-basic.obo`` with ``relationship`` attributes.
-            - Initializes taxonomy filters (optionally expanded via descendants).
-            - Optionally generates MMseqs2 clusters and caches cluster mappings.
+            - Initializes exact-ID taxonomy filters.
+            - Optionally generates MMseqs2 clusters and caches cluster mappings used for
+              query-aware masking.
             - Loads model definitions and caches GO annotations from the DB.
             - Prepares sequence indexers (for global FASTA later).
 
@@ -184,7 +189,7 @@ class EmbeddingLookUp(GPUTaskInitializer):
         lk = self.conf.get("lookup", {}) or {}
 
         # Copy direct options if not already in root
-        for k in ("use_gpu", "batch_size", "limit_per_entry", "topgo", "lookup_cache_max"):
+        for k in ("use_gpu", "batch_size", "limit_per_entry", "topgo", "lookup_cache_max", "precision"):
             if k not in self.conf and k in lk:
                 self.conf[k] = lk[k]
 
@@ -255,21 +260,18 @@ class EmbeddingLookUp(GPUTaskInitializer):
             self.distance_metric = "cosine"
         self.logger.info("Distance metric set to: %s", self.distance_metric)
 
-        # ---- Taxonomy filters (integers; optional descendant expansion) -------
-        def _expand_tax_ids(ids):
-            ids = ids or []
-            clean = [int(t) for t in ids if str(t).isdigit()]
-            if self.conf.get("get_descendants", False) and clean:
-                return [int(t) for t in get_descendant_ids(clean)]
-            return clean
+        # ---- Taxonomy filters (exact IDs only) -------------------------------
+        def _clean_tax_ids(ids):
+            return [int(t) for t in (ids or []) if str(t).isdigit()]
 
-        self.exclude_taxon_ids = _expand_tax_ids(self.conf.get("taxonomy_ids_to_exclude"))
-        self.include_taxon_ids = _expand_tax_ids(self.conf.get("taxonomy_ids_included_exclusively"))
+        # Descendant expansion is deliberately absent here. Configuration loading
+        # rejects any true deprecated value and resolves get_descendants to false.
+        self.exclude_taxon_ids = _clean_tax_ids(self.conf.get("taxonomy_ids_to_exclude"))
+        self.include_taxon_ids = _clean_tax_ids(self.conf.get("taxonomy_ids_included_exclusively"))
         self.logger.info(
-            "Taxonomy filters initialized | exclude = %s | include = %s | expand_descendants = %s",
+            "Exact-ID taxonomy filters initialized | exclude = %s | include = %s",
             self.exclude_taxon_ids or "[]",
             self.include_taxon_ids or "[]",
-            bool(self.conf.get("get_descendants", False)),
         )
 
         # ---- Lazy reference lookup cache -------------------------------------
@@ -295,6 +297,7 @@ class EmbeddingLookUp(GPUTaskInitializer):
         # ---- Sequence indexing structures ------------------------------------
         self._q_seq_to_idx: dict[str, int] = {}
         self._q_idx_to_seq: list[str] = []
+        self._q_idx_to_accessions: list[set[str]] = []
         self._r_seq_to_idx: dict[str, int] = {}
         self._r_idx_to_seq: list[str] = []
 
@@ -302,6 +305,10 @@ class EmbeddingLookUp(GPUTaskInitializer):
         self.sequences_fasta_path = os.path.join(
             self.experiment_path,
             self.conf.get("sequences_fasta", "sequences.fasta")
+        )
+        self.query_index_mapping_path = os.path.join(
+            self.experiment_path,
+            self.conf.get("query_index_mapping", "query_index_mapping.csv")
         )
 
         # Numerical precision for results
@@ -753,7 +760,7 @@ class EmbeddingLookUp(GPUTaskInitializer):
                     continue
 
                 order = np.argsort(distances)
-                if threshold not in (None, 0):
+                if threshold is not None:
                     order = order[distances[order] <= float(threshold)]
 
                 selected = order[:limit]
@@ -893,7 +900,7 @@ class EmbeddingLookUp(GPUTaskInitializer):
                                 seq_query = None
                         qseq_cache[acc] = seq_query  # cache even if None
 
-                    q_idx = self._index_sequence(seq_query, "Q") if seq_query else None
+                    q_idx = self._index_sequence(seq_query, "Q", accession=acc) if seq_query else None
 
                     for ann in anns:
                         seq_ref = ann.get("sequence")  # from preload_annotations()
@@ -1236,9 +1243,21 @@ class EmbeddingLookUp(GPUTaskInitializer):
                    """)
 
         self.go_annotations = {}
+        exclude_taxon_ids = {
+            str(t) for t in getattr(self, "exclude_taxon_ids", []) if str(t).strip()
+        }
+        include_taxon_ids = {
+            str(t) for t in getattr(self, "include_taxon_ids", []) if str(t).strip()
+        }
 
         with self.engine.connect() as connection:
             for row in connection.execute(sql):
+                row_taxonomy_id = None if row.taxonomy_id is None else str(row.taxonomy_id)
+                if exclude_taxon_ids and row_taxonomy_id in exclude_taxon_ids:
+                    continue
+                if include_taxon_ids and row_taxonomy_id not in include_taxon_ids:
+                    continue
+
                 entry = {
                     "sequence": row.sequence,
                     "go_id": row.go_id,
@@ -1712,9 +1731,16 @@ class EmbeddingLookUp(GPUTaskInitializer):
 
         self.logger.info("✅ post_processing completed. Summary written to %s", summary_path)
 
-        # Trigger downstream exports
-        self.export_topgo()
-        self.export_topgo_ensemble()
+        # TopGO is opt-in because it adds post-processing time and files that
+        # many annotation workflows do not consume.
+        if self.topgo_enabled:
+            self.export_topgo()
+            self.export_topgo_ensemble()
+        else:
+            self.logger.info(
+                "TopGO export disabled (lookup.topgo=false); skipping per-model "
+                "and ensemble TopGO files."
+            )
 
         return str(summary_path)
 
@@ -1900,7 +1926,7 @@ class EmbeddingLookUp(GPUTaskInitializer):
         """Placeholder: unload a model from memory if required."""
         return
 
-    def _index_sequence(self, seq: str, which: str) -> int | None:
+    def _index_sequence(self, seq: str, which: str, accession: str | None = None) -> int | None:
         """
         Return the stable index for a given sequence.
 
@@ -1910,6 +1936,9 @@ class EmbeddingLookUp(GPUTaskInitializer):
             The sequence string.
         which : str
             Either 'Q' for queries/targets or 'R' for references.
+        accession : str | None
+            Parsed query accession associated with the sequence. Used only for
+            query ('Q') indexing so a mapping file can be exported later.
 
         Returns
         -------
@@ -1920,10 +1949,16 @@ class EmbeddingLookUp(GPUTaskInitializer):
             return None
         if which == 'Q':
             if seq in self._q_seq_to_idx:
-                return self._q_seq_to_idx[seq]
+                idx = self._q_seq_to_idx[seq]
+                if accession:
+                    self._q_idx_to_accessions[idx].add(accession)
+                return idx
             idx = len(self._q_idx_to_seq)
             self._q_seq_to_idx[seq] = idx
             self._q_idx_to_seq.append(seq)
+            self._q_idx_to_accessions.append(set())
+            if accession:
+                self._q_idx_to_accessions[idx].add(accession)
             return idx
         elif which == 'R':
             if seq in self._r_seq_to_idx:
@@ -1959,6 +1994,31 @@ class EmbeddingLookUp(GPUTaskInitializer):
             "Sequences FASTA written → %s | queries(Q)=%d | references(R)=%d",
             path, len(self._q_idx_to_seq), len(self._r_idx_to_seq)
         )
+        self._flush_query_index_mapping()
+        return path
+
+    def _flush_query_index_mapping(self) -> str:
+        """
+        Write a mapping between query FASTA indices (Q*) and parsed accessions.
+
+        Notes
+        -----
+        Query indices are sequence-based. If multiple query accessions share the
+        same sequence, they will map to the same Q index and will be exported as
+        a semicolon-separated accession list.
+        """
+        os.makedirs(self.experiment_path, exist_ok=True)
+        path = self.query_index_mapping_path
+        with open(path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["query_idx", "query_fasta_id", "accessions", "sequence_length"])
+            for i, seq in enumerate(self._q_idx_to_seq):
+                accessions = sorted(self._q_idx_to_accessions[i]) if i < len(self._q_idx_to_accessions) else []
+                writer.writerow([i, f"Q{i}", ";".join(accessions), len(seq)])
+        self.logger.info(
+            "Query index mapping written → %s | query_indices=%d",
+            path, len(self._q_idx_to_seq)
+        )
         return path
 
     # Inside EmbeddingLookUp
@@ -1970,6 +2030,10 @@ class EmbeddingLookUp(GPUTaskInitializer):
 
         Columns: accession, go_term, reliability_index
         """
+
+        if not self.topgo_enabled:
+            self.logger.info("export_topgo: disabled by lookup.topgo=false")
+            return
 
         base_dir = Path(self.experiment_path) / "raw_results"
         paths = sorted(base_dir.glob("**/*.csv"))
@@ -2013,6 +2077,10 @@ class EmbeddingLookUp(GPUTaskInitializer):
         Keeps the best reliability_index per (accession, go_id, category) and writes:
         topgo/ensemble/{category}.topgo
         """
+
+        if not self.topgo_enabled:
+            self.logger.info("export_topgo_ensemble: disabled by lookup.topgo=false")
+            return
 
         base_dir = Path(self.experiment_path) / "raw_results"
         paths = sorted(base_dir.glob("**/*.csv"))

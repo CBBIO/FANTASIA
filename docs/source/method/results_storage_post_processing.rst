@@ -30,19 +30,18 @@ can be reused without recomputing lookup.
 
 3. **Persistence**
 
-   - Write results into per-accession CSVs under ``raw_results/``.
-   - File naming follows the pattern:
-     - ``raw_results_layer_<k>.csv`` (if layers are distinguished).
-     - ``raw_results.csv`` (legacy flat file without layer separation).
+   - Write results into per-accession CSVs under ``raw_results/{model}/layer_{k}/``.
+   - Each row represents one transferred GO annotation associated with one retrieved reference hit
+     for one query protein.
    - A combined ``sequences.fasta`` is also written if sequences are kept.
-   - If redundancy filtering (e.g., MMseqs2) is enabled, cluster definitions
+   - If redundancy masking (e.g., MMseqs2) is enabled, cluster definitions
      are generated.
 
 **Outputs**
 
 - Per-accession raw files under ``raw_results/``.
 - ``sequences.fasta`` with all query and reference sequences (optional).
-- Cluster structures, only if redundancy filtering is active.
+- Cluster structures, only if redundancy masking is active.
 
 
 Post-processing
@@ -74,6 +73,8 @@ exports. This is the final consolidation step of the pipeline.
 
    - Resolve weights from configuration, normalize them, and apply them to aggregated metrics.
    - Produce weighted columns (``w_<metric>``) and a composite ``final_score``.
+   - ``final_score`` is a configuration-driven heuristic ranking score, not a calibrated
+     probability.
    - Preserve both global (``final_score``) and per-model/layer scores.
 
 5. **Summarization**
@@ -83,4 +84,17 @@ exports. This is the final consolidation step of the pipeline.
    - Write incrementally to ``summary.csv``.
 
 6. **Exports**
+   - Write a global ``summary.csv``.
    - Generate TopGO-compatible files for per-model/layer and ensemble configurations (``topgo/...``).
+
+Output interpretation notes
+---------------------------
+
+- ``distance`` is the embedding-space nearest-neighbor distance, so lower values are better.
+- ``reliability_index`` is derived from ``distance`` and is the easiest raw column to rank by.
+- ``summary.csv`` aggregates rows by ``(accession, go_id, model_name, layer_index)`` and reports
+  configured summary metrics.
+- By default, support ``count`` is normalized by ``limit_per_entry`` and should be interpreted as a
+  support-strength signal, not as a probability.
+- TopGO exports are written as three-column tab-separated files:
+  accession, GO term, and reliability index.

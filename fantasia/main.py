@@ -33,12 +33,17 @@ warnings.filterwarnings("ignore", category=SyntaxWarning)  # noqa: E402
 warnings.filterwarnings("ignore", category=UserWarning)  # noqa: E402
 
 import os
+import platform
 import sys
 import urllib
 
 import yaml
 import logging
 from datetime import datetime
+try:
+    from importlib import metadata
+except ImportError:  # Python <3.8 test environments; production requires 3.12
+    import importlib_metadata as metadata
 
 from protein_information_system.helpers.logger.logger import setup_logger
 
@@ -50,6 +55,102 @@ import protein_information_system.sql.model.model  # noqa: F401
 from protein_information_system.helpers.services.services import check_services
 
 from fantasia.src.helpers.parser import build_parser
+
+
+MODEL_PROVENANCE_DEFAULTS = {
+    "ESM": {
+        "repository": "facebook/esm2_t33_650M_UR50D",
+        "revision": "08e4846e537177426273712802403f7ba8261b6c",
+    },
+    "ESM3c": {
+        "repository": "EvolutionaryScale/esmc-600m-2024-12",
+        "revision": "e4d83bc7e10fd55c92e598e545f4a76bf04a6e5c",
+        "serialization": "esmc_600m_2024_12_v0.pth",
+        "weights_sha256": "8ef856e1a237ee3f995442df997a962e70057faadecf38fc0c8561bd3c2f4324",
+    },
+    "Ankh3-Large": {
+        "repository": "ElnaggarLab/ankh3-large",
+        "revision": "2be091622e8a393f0ef21735070084123c874b6e",
+    },
+    "Prot-T5": {
+        "repository": "Rostlab/prot_t5_xl_uniref50",
+        "revision": "973be27c52ee6474de9c945952a8008aeb2a1a73",
+    },
+    "Prost-T5": {
+        "repository": "Rostlab/ProstT5",
+        "revision": "d7d097d5bf9a993ab8f68488b4681d6ca70db9e5",
+    },
+}
+
+
+def _package_version(name):
+    """Return an installed package version without making provenance fatal."""
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return "not installed"
+
+
+def build_run_provenance(conf):
+    """Build the model and software provenance saved with every experiment."""
+    models = {}
+    configured = conf.get("embedding", {}).get("models", {})
+    for model_name, settings in configured.items():
+        record = dict(MODEL_PROVENANCE_DEFAULTS.get(model_name, {}))
+        for key in ("repository", "revision", "serialization", "weights_sha256"):
+            if settings.get(key):
+                record[key] = settings[key]
+        record["enabled"] = bool(settings.get("enabled", False))
+        record["layer_index"] = settings.get("layer_index", [])
+        record["revision_enforcement"] = (
+            "enforced: pinned snapshot is resolved before model/tokenizer loading"
+        )
+        models[model_name] = record
+    return {
+        "fantasia": {"version": _package_version("FANTASIA")},
+        "models": models,
+        "software": {
+            "python": platform.python_version(),
+            "protein-information-system": _package_version("protein-information-system"),
+            "torch": _package_version("torch"),
+            "transformers": _package_version("transformers"),
+            "huggingface-hub": _package_version("huggingface-hub"),
+            "esm": _package_version("esm"),
+        },
+        "note": (
+            "Repository revisions are recorded and enforced by resolving the pinned "
+            "snapshot before model and tokenizer loading. ESM3c weights are also "
+            "verified by SHA-256."
+        ),
+    }
+
+
+def _normalize_distance_threshold_value(value):
+    """Normalize per-model distance threshold values.
+
+    Supported disabled forms:
+    - ``None``
+    - YAML booleans like ``false``
+    - strings such as ``"false"``, ``"off"``, ``"disable"``, ``"disabled"``, ``"none"``, ``"null"``
+    - legacy numeric ``0``
+
+    Returns
+    -------
+    float | None
+        ``None`` when disabled, otherwise a positive float threshold.
+    """
+    if value is None or value is False:
+        return None
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("", "false", "off", "disable", "disabled", "none", "null"):
+            return None
+        value = lowered
+
+    threshold = float(value)
+    if threshold <= 0:
+        return None
+    return threshold
 
 
 def initialize(conf):
@@ -82,16 +183,23 @@ def initialize(conf):
         If loading the embeddings into the database fails.
     """
 
-    logger = logging.getLogger("fantasia")
+    logger = logging.getLogger("FANTASIA")
+    embeddings_url = conf.get("embeddings_url")
+    if not embeddings_url:
+        logger.info(
+            "No embeddings_url configured; skipping reference dump download and database restore."
+        )
+        return
+
     embeddings_dir = os.path.join(os.path.expanduser(conf["base_directory"]), "embeddings")
     os.makedirs(embeddings_dir, exist_ok=True)
 
     # Nuevo: obtener nombre del archivo desde la URL
-    filename = os.path.basename(urllib.parse.urlparse(conf["embeddings_url"]).path)
+    filename = os.path.basename(urllib.parse.urlparse(embeddings_url).path)
     tar_path = os.path.join(embeddings_dir, filename)
 
     logger.info(f"Downloading reference embeddings to {tar_path}...")
-    download_embeddings(conf["embeddings_url"], tar_path)
+    download_embeddings(embeddings_url, tar_path)
 
     logger.info("Loading embeddings into the database...")
     load_dump_to_db(tar_path, conf)
@@ -106,7 +214,8 @@ def run_pipeline(conf):
       1. Prepares experiment directories and saves the configuration.
       2. Runs the embedding step unless ``only_lookup`` is enabled.
       3. Validates that the embeddings file has been generated.
-      4. Performs database lookup using the generated or provided embeddings.
+      4. Optionally stops after the embedding step when ``only_embedding`` is enabled.
+      5. Performs database lookup using the generated or provided embeddings.
 
     Parameters
     ----------
@@ -115,6 +224,7 @@ def run_pipeline(conf):
 
         - ``base_directory`` (str): Root path for storing experiments.
         - ``only_lookup`` (bool): If True, skip embedding and use provided input file.
+        - ``only_embedding`` (bool): If True, stop after the embedding step.
         - ``input`` (str, optional): Path to an existing HDF5 embeddings file (required if
           ``only_lookup`` is True).
         - Other pipeline settings required by embedding and lookup components.
@@ -141,7 +251,10 @@ def run_pipeline(conf):
         logger.info("Configuration loaded:")
         logger.debug(conf)
 
-        if conf["only_lookup"]:
+        if conf.get("only_lookup") and conf.get("only_embedding"):
+            raise ValueError("'only_lookup' and 'only_embedding' cannot both be true.")
+
+        if conf.get("only_lookup"):
             conf["embeddings_path"] = conf["input"]
         else:
             embedder = SequenceEmbedder(conf, current_date)
@@ -160,6 +273,13 @@ def run_pipeline(conf):
                     f"Missing HDF5 file after embedding step: {conf['embeddings_path']}"
                 )
 
+            if conf.get("only_embedding"):
+                logger.info(
+                    "Embedding-only mode enabled. Skipping lookup stage. Embeddings saved at: %s",
+                    conf["embeddings_path"],
+                )
+                return
+
         lookup = EmbeddingLookUp(conf, current_date)
         lookup.start()
     except Exception:
@@ -175,7 +295,7 @@ def setup_experiment_directories(conf, timestamp):
 
       1. Expands the base directory and ensures an ``experiments`` folder exists.
       2. Creates a unique experiment directory using the provided timestamp.
-      3. Stores the experiment configuration into ``experiment_config.yaml``.
+      3. Stores ``experiment_config.yaml`` and ``model_provenance.yaml``.
       4. Updates the configuration dictionary with the generated experiment path.
 
     Parameters
@@ -217,7 +337,17 @@ def setup_experiment_directories(conf, timestamp):
     with open(yaml_path, "w") as yaml_file:
         yaml.safe_dump(conf, yaml_file, default_flow_style=False)
 
+    provenance_path = os.path.join(experiment_path, "model_provenance.yaml")
+    with open(provenance_path, "w") as provenance_file:
+        yaml.safe_dump(
+            build_run_provenance(conf),
+            provenance_file,
+            default_flow_style=False,
+            sort_keys=False,
+        )
+
     logger.info(f"Experiment configuration saved at: {yaml_path}")
+    logger.info(f"Model provenance saved at: {provenance_path}")
     return conf
 
 
@@ -280,11 +410,56 @@ def load_and_merge_config(args, unknown_args):
         if value is not None:
             conf[key] = value
 
-    # 3) Canonical mappings (mirror CLI flags into nested structure expected downstream)
-    # 3.1 Device → embedding.device (also keep flat 'device' for any legacy consumer)
+    # 3) Canonical mappings (mirror legacy/top-level and CLI flags into nested structure expected downstream)
+    # 3.0 Legacy YAML compatibility: accept top-level `redundancy:` / `taxonomy:` blocks
+    #     and forward them into `lookup.*` when nested keys are absent.
+    legacy_redundancy = conf.get("redundancy")
+    if isinstance(legacy_redundancy, dict):
+        lk = conf.setdefault("lookup", {})
+        r = lk.setdefault("redundancy", {})
+        if "identity" in legacy_redundancy and "identity" not in r:
+            r["identity"] = legacy_redundancy["identity"]
+        if "coverage" in legacy_redundancy and "coverage" not in r:
+            r["coverage"] = legacy_redundancy["coverage"]
+        if "threads" in legacy_redundancy and "threads" not in r:
+            r["threads"] = legacy_redundancy["threads"]
+
+        # Keep flat duplicates for downstream components that still read flat keys.
+        if conf.get("redundancy_filter") is None and "identity" in legacy_redundancy:
+            conf["redundancy_filter"] = legacy_redundancy["identity"]
+        if conf.get("alignment_coverage") is None and "coverage" in legacy_redundancy:
+            conf["alignment_coverage"] = legacy_redundancy["coverage"]
+        if conf.get("threads") is None and "threads" in legacy_redundancy:
+            conf["threads"] = legacy_redundancy["threads"]
+
+    legacy_taxonomy = conf.get("taxonomy")
+    if isinstance(legacy_taxonomy, dict):
+        lk = conf.setdefault("lookup", {})
+        t = lk.setdefault("taxonomy", {})
+        if "exclude" in legacy_taxonomy and "exclude" not in t:
+            t["exclude"] = legacy_taxonomy["exclude"]
+        if "include_only" in legacy_taxonomy and "include_only" not in t:
+            t["include_only"] = legacy_taxonomy["include_only"]
+        if "get_descendants" in legacy_taxonomy and "get_descendants" not in t:
+            t["get_descendants"] = legacy_taxonomy["get_descendants"]
+
+        # Keep flat duplicates for downstream components that still read flat keys.
+        if conf.get("taxonomy_ids_to_exclude") in (None, []):
+            conf["taxonomy_ids_to_exclude"] = legacy_taxonomy.get("exclude", [])
+        if conf.get("taxonomy_ids_included_exclusively") in (None, []):
+            conf["taxonomy_ids_included_exclusively"] = legacy_taxonomy.get("include_only", [])
+        if conf.get("get_descendants") is None and "get_descendants" in legacy_taxonomy:
+            conf["get_descendants"] = legacy_taxonomy["get_descendants"]
+
+    # 3.1 Embedding CLI overrides -> canonical embedding keys. Keep the flat
+    # values as provenance for legacy consumers.
+    emb = conf.setdefault("embedding", {})
     if conf.get("device") is not None:
-        emb = conf.setdefault("embedding", {})
         emb["device"] = conf["device"]  # "cpu" | "cuda"
+    if conf.get("length_filter") is not None:
+        emb["max_sequence_length"] = int(conf["length_filter"])
+    if conf.get("sequence_queue_package") is not None:
+        emb["queue_batch_size"] = int(conf["sequence_queue_package"])
 
     # 3.2 Redundancy thresholds and threads → lookup.redundancy.*
     #     Keep flat duplicates for compatibility with components that read flat keys.
@@ -302,21 +477,39 @@ def load_and_merge_config(args, unknown_args):
         if th is not None:
             r["threads"] = int(th)
 
-    # 3.3 Taxonomy filters → lookup.taxonomy.{exclude, include_only, get_descendants}
+    # 3.3 Taxonomy filters. Descendant expansion is deprecated and disabled.
     tx_ex = conf.get("taxonomy_ids_to_exclude")
     tx_in = conf.get("taxonomy_ids_included_exclusively")
-    tx_desc = conf.get("get_descendants")
+    lk = conf.setdefault("lookup", {})
+    t = lk.setdefault("taxonomy", {})
 
-    if any(v not in (None, [], "") for v in (tx_ex, tx_in, tx_desc)):
-        lk = conf.setdefault("lookup", {})
-        t = lk.setdefault("taxonomy", {})
-        if tx_ex not in (None, []):
-            t["exclude"] = tx_ex
-        if tx_in not in (None, []):
-            t["include_only"] = tx_in
-        if tx_desc is not None:
-            # Accept truthy/falsy shapes; coerce to bool
-            t["get_descendants"] = bool(tx_desc)
+    # Check every accepted historical location before forcing the resolved value to
+    # false. This prevents a nested lookup.taxonomy.get_descendants value from
+    # bypassing validation and reaching the lookup component.
+    descendant_values = [
+        conf.get("get_descendants"),
+        t.get("get_descendants"),
+    ]
+    if isinstance(legacy_taxonomy, dict):
+        descendant_values.append(legacy_taxonomy.get("get_descendants"))
+
+    def _is_truthy(value):
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "t", "yes", "y", "on")
+        return bool(value)
+
+    if any(_is_truthy(value) for value in descendant_values if value is not None):
+        raise ValueError(
+            "get_descendants is deprecated and disabled. Provide every taxonomy ID "
+            "explicitly and set get_descendants: false."
+        )
+
+    if tx_ex not in (None, []):
+        t["exclude"] = tx_ex
+    if tx_in not in (None, []):
+        t["include_only"] = tx_in
+    conf["get_descendants"] = False
+    t["get_descendants"] = False
 
     # 4) Sanitize taxonomy lists (always list[str] of digits like ["559292", "6239"])
     import re
@@ -343,14 +536,21 @@ def load_and_merge_config(args, unknown_args):
 
     _sanitize_taxonomy_lists(conf)
 
-    # 5) Legacy compatibility: populate embedding.types with names of enabled models (YAML-only)
+    # 5) Normalize per-model distance thresholds so disabled states are explicit.
+    for _, settings in (conf.get("embedding", {}).get("models", {}) or {}).items():
+        if isinstance(settings, dict) and "distance_threshold" in settings:
+            settings["distance_threshold"] = _normalize_distance_threshold_value(
+                settings.get("distance_threshold")
+            )
+
+    # 6) Legacy compatibility: populate embedding.types with names of enabled models (YAML-only)
     conf.setdefault("embedding", {})
     conf["embedding"]["types"] = [
         name for name, settings in conf["embedding"].get("models", {}).items()
         if isinstance(settings, dict) and settings.get("enabled", False)
     ]
 
-    # 6) Early validations for redundancy thresholds (if supplied)
+    # 7) Early validations for redundancy thresholds (if supplied)
     if ri is not None:
         iri = float(ri)
         if not (0.0 <= iri <= 1.0):
@@ -378,7 +578,8 @@ def main():
     Supported Subcommands
     ---------------------
     - ``initialize`` : Download and load reference embeddings into the database.
-    - ``run``        : Execute the full FANTASIA pipeline (embedding + lookup).
+    - ``run``        : Execute the FANTASIA pipeline (embedding-only, lookup-only,
+      or full embedding + lookup).
 
     Behavior
     --------
