@@ -2,8 +2,10 @@ import importlib
 import logging
 import sys
 import types
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -167,6 +169,52 @@ def test_load_dump_checks_archive_before_resetting_schema(tmp_path, monkeypatch)
     assert helpers.load_dump_to_db(_dump(tmp_path), DB_CONF) is False
 
 
+def test_load_dump_resets_schema_after_archive_check(tmp_path, monkeypatch):
+    dump = _dump(tmp_path)
+    events = []
+    connection = SimpleNamespace(execute=lambda statement: events.append(str(statement)))
+    engine = Mock()
+    engine.begin.return_value = nullcontext(connection)
+    monkeypatch.setattr(helpers, "create_engine", lambda *args, **kwargs: engine)
+
+    def pg_restore(command, **kwargs):
+        events.append(command[:2])
+        assert command[-1] == str(dump)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(helpers.subprocess, "run", pg_restore)
+
+    assert helpers.load_dump_to_db(dump, DB_CONF) is True
+    assert events == [
+        ["pg_restore", "--list"],
+        "DROP SCHEMA IF EXISTS public CASCADE;",
+        "CREATE SCHEMA public;",
+        "CREATE EXTENSION IF NOT EXISTS vector;",
+        ["pg_restore", "--verbose"],
+    ]
+    engine.dispose.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    ("table", "has_rows", "expected"),
+    [(None, None, False), ("sequence_embeddings", False, False), ("sequence_embeddings", True, True)],
+)
+def test_reference_has_embeddings_checks_table_and_rows(monkeypatch, table, has_rows, expected):
+    connection = Mock()
+    results = [table] if table is None else [table, has_rows]
+    connection.execute.side_effect = [SimpleNamespace(scalar=lambda value=value: value) for value in results]
+    engine = Mock()
+    engine.connect.return_value = nullcontext(connection)
+    monkeypatch.setattr(helpers, "create_engine", lambda *args, **kwargs: engine)
+
+    assert helpers.reference_has_embeddings(DB_CONF) is expected
+    queries = [str(args[0]) for args, _ in connection.execute.call_args_list]
+    assert queries == ["SELECT to_regclass('public.sequence_embeddings')"] + (
+        [] if table is None else ["SELECT EXISTS (SELECT 1 FROM public.sequence_embeddings)"]
+    )
+    engine.dispose.assert_called_once_with()
+
+
 def test_load_dump_tolerates_transaction_timeout_on_older_server(tmp_path, monkeypatch):
     stderr = (
         "pg_restore: connecting to database for restore\n"
@@ -213,6 +261,50 @@ def test_go_obo_is_resolved_from_installation(tmp_path, monkeypatch):
     assert lookup._resolve_go_obo_path({"base_directory": str(tmp_path / "base")}) == str(
         tmp_path / "base" / "go-basic.obo"
     )
+
+
+def test_lookup_preserves_annotations_when_alignment_is_missing(tmp_path, monkeypatch, caplog):
+    lookup = pytest.importorskip("fantasia.src.lookup")
+    obo = tmp_path / "go-basic.obo"
+    obo.touch()
+    ontology = object()
+    load_ontology = Mock(return_value=ontology)
+
+    def init_worker(worker, conf):
+        worker.conf = conf
+        worker.logger = logging.getLogger("test-lookup")
+
+    monkeypatch.setattr(lookup.GPUTaskInitializer, "__init__", init_worker)
+    monkeypatch.setattr(lookup.EmbeddingLookUp, "load_model_definitions", lambda self: None)
+    monkeypatch.setattr(lookup.EmbeddingLookUp, "preload_annotations", lambda self: None)
+    monkeypatch.setattr(lookup, "BUNDLED_GO_OBO", obo)
+    monkeypatch.setattr(lookup, "get_godag", load_ontology)
+    monkeypatch.setattr(lookup, "ProcessPoolExecutor", lambda **kwargs: nullcontext(SimpleNamespace(map=map)))
+    worker = lookup.EmbeddingLookUp({
+        "experiment_path": str(tmp_path),
+        "postprocess": {"summary": {"metrics": {"identity": ["mean"]}}},
+    }, "20261211")
+    assert worker.go is ontology
+    load_ontology.assert_called_once_with(str(obo), optional_attrs="relationship")
+
+    common = {
+        "model_name": "ESM",
+        "embedding_type_id": 1,
+        "layer_index": 0,
+        "go_id": "GO:0003674",
+        "distance": 0.1,
+        "protein_id": "P00001",
+        "sequence_reference": "MKV",
+    }
+    worker.store_entry([
+        dict(common, accession="empty", sequence_query=""),
+        dict(common, accession="valid", sequence_query="MKV"),
+    ])
+
+    assert "Alignment metrics skipped for 1 pair(s)" in caplog.text
+    summary = lookup.pl.read_csv(worker.post_processing())
+    by_accession = dict(zip(summary["accession"], summary["mean_identity_ESM_L0"]))
+    assert by_accession == {"empty": None, "valid": pytest.approx(1.0)}
 
 
 # ---------------------------------------------------------------------------
