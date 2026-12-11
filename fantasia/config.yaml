@@ -38,6 +38,7 @@ rabbitmq_user: guest          # str  | Broker user
 rabbitmq_password: guest      # str  | Broker password
 
 delete_queues: true           # bool | Drop queues on boot/teardown to avoid stale messages between runs
+fail_on_task_errors: true     # bool | Exit with an error if tasks were discarded or workers crashed
 
 # ------------------------------------------------------------------------------
 # External data source (optional)
@@ -45,6 +46,7 @@ delete_queues: true           # bool | Drop queues on boot/teardown to avoid sta
 #
 # See docs/source/getting_started/reference_data.rst for the GOA November
 # 2026 multilayer backup and its PIS compatibility requirement.
+# A file:// URL or local path uses the existing dump in place.
 # Leave empty to skip the preload step.
 # ------------------------------------------------------------------------------
 # embeddings_url: "https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1"

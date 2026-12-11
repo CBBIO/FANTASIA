@@ -30,6 +30,9 @@ Start PostgreSQL and RabbitMQ, then download and restore the backup:
      --log_path ./lookup/logs \
      --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
 
+If the backup is already on disk, pass its local path or ``file://`` URL to
+``--embeddings_url``. FANTASIA restores it directly from that location.
+
 .. warning::
 
    The initializer resets the configured database's ``public`` schema before

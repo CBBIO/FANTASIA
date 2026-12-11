@@ -29,7 +29,8 @@ Global, service and execution parameters
    * - ``constants``
      - path
      - ``./fantasia/constants.yaml``
-     - Model and embedding-type registry
+     - Model and embedding-type registry; if the path does not exist, the
+       ``constants.yaml`` bundled with FANTASIA is used
    * - ``base_directory``
      - path
      - ``~/fantasia_runs/``
@@ -74,10 +75,16 @@ Global, service and execution parameters
      - boolean
      - ``true``
      - Remove stale queues between runs
+   * - ``fail_on_task_errors``
+     - boolean
+     - ``true``
+     - Exit with status 1 when tasks failed and were discarded or a worker
+       process crashed
    * - ``embeddings_url``
-     - URL/unset
+     - URL/path/unset
      - unset
-     - Reference dump used by ``initialize``
+     - Reference dump used by ``initialize``, which resets the database first;
+       ``file://`` URLs and local paths are used in place without copying
 
 Embedding parameters
 --------------------
