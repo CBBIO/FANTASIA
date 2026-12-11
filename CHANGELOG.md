@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Report reference restore errors and reject unreadable archives before resetting the database.
+- Stop annotation when the reference database is empty. The bundled configurations also fail when workers discard tasks.
+- Accept local database dumps and complete downloads before putting them in the reference cache.
+- Resolve bundled configuration files outside the repository root and skip alignment metrics for empty sequence pairs.
+
 - Reorganized user documentation around Getting started, User guide,
   Deployment, Reference, Explanation, Benchmarks, Performance,
   Troubleshooting, and Development.
