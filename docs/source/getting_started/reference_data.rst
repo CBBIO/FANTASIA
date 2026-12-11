@@ -1,33 +1,26 @@
 Reference data setup
 ====================
 
-Current releases
-----------------
+GOA November 2026
+-----------------
 
-.. list-table::
-   :header-rows: 1
+The PostgreSQL reference backup ``fantasia-goa-2026-11-multilayer.backup``
+is about 8.5 GiB. It covers the final layer, two blocks before the final
+layer, and layers at 75% and 50% encoder depth for all five reference models.
+Select layer ``0`` for final-layer annotation. The version-specific
+`Zenodo record <https://doi.org/10.5281/zenodo.25086406>`_ includes checksums and
+provenance for the backup.
 
-   * - Reference
-     - Zenodo record
-     - Download
-     - Use
-   * - Final layer
-     - `17795871 <https://zenodo.org/records/17795871>`_
-     - approximately 3.1 GB
-     - Recommended for routine annotation
-   * - Multiple layers
-     - `17793273 <https://zenodo.org/records/17793273>`_
-     - approximately 17.1 GB
-     - Layer-comparison workflows
+.. warning::
 
-The reference database contains experimentally annotated proteins and their
-model/layer embeddings. It is distinct from manuscript benchmark-output
-archives.
+   Use this backup with FANTASIA Full 4.2.0 (PIS 3.2.1). Regenerate query
+   embeddings made with earlier versions before running lookup. Mixing embeddings from different
+   preprocessing or pooling conventions can silently change the annotations.
 
-Restore the final-layer reference
----------------------------------
+Restore the reference
+---------------------
 
-Start PostgreSQL and RabbitMQ first, then run:
+Start PostgreSQL and RabbitMQ, then download and restore the backup:
 
 .. code-block:: bash
 
@@ -35,7 +28,7 @@ Start PostgreSQL and RabbitMQ first, then run:
      --config ./config/prott5_test.yaml \
      --base_directory ./lookup \
      --log_path ./lookup/logs \
-     --embeddings_url 'https://zenodo.org/records/17795871/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layer0.backup?download=1'
+     --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
 
 .. warning::
 
@@ -46,3 +39,10 @@ The downloaded dump is retained below ``lookup/embeddings/``. Software model
 and layer selections must exist in the restored reference. The repository does
 not currently implement automatic checksum verification; retain Zenodo
 metadata and calculate a local SHA-256 checksum when provenance is required.
+
+Earlier references
+------------------
+
+The `previous final-layer backup <https://zenodo.org/records/17795871>`_ and
+`previous multilayer backup <https://zenodo.org/records/17793273>`_ support
+reproduction with the corresponding earlier code.

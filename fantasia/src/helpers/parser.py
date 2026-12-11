@@ -66,18 +66,12 @@ def build_parser():
         ),
         epilog=(
             "Examples:\n"
-            "  Initialize with default from YAML (Final layer only)\n"
+            "  Initialize with the reference URL configured in YAML\n"
             "  fantasia initialize --config ./fantasia/config.yaml\n"
             "\n"
-            "  Explicitly use Final layer only (smaller, faster)\n"
+            "  Set REFERENCE_DUMP_URL to the GOA November 2026 backup URL\n"
             "  fantasia initialize --config ./fantasia/config.yaml \\\n"
-            "    --embeddings_url https://zenodo.org/records/17795871/files/"
-            "BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layer0.backup?download=1\n"
-            "\n"
-            "  Explicitly use Final + intermediate layers (larger, more detailed)\n"
-            "  fantasia initialize --config ./fantasia/config.yaml \\\n"
-            "    --embeddings_url https://zenodo.org/records/17793273/files/"
-            "BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layers_3Frist_3Last.backup?download=1\n"
+            "    --embeddings_url \"$REFERENCE_DUMP_URL\"\n"
         ),
 
     )

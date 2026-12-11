@@ -25,19 +25,9 @@ FANTASIA **requires** two distinct data streams:
 
 Reference Datasets
 ------------------
-Two packaged reference datasets are available; select one depending on your analysis needs:
-
-- **Main Reference (last layer, default)**
-  Embeddings extracted only from the **final hidden layer** of each PLM.
-  Recommended for most annotation tasks (approximately 3.1 GB download;
-  smaller and faster to load).
-  *Record*: https://zenodo.org/records/17795871
-
-- **Multilayer Reference (intermediate + final layers)**
-  Embeddings extracted from **multiple hidden layers** (including intermediate and final).
-  Suitable for comparative and exploratory analyses requiring layer-wise representations
-  (approximately 17.1 GB download).
-  *Record*: https://zenodo.org/records/17793273
+The GOA November 2026 backup contains four layers per reference model. See
+:doc:`../getting_started/reference_data` for the download and compatibility
+requirements. Choose layer ``0`` for final-layer lookup.
 
 
 Provisioning Reference Data
@@ -70,13 +60,8 @@ Examples
 
 .. code-block:: bash
 
-   # Final layer only (recommended for most annotation runs)
    fantasia initialize --config ./fantasia/config.yaml \
-     --embeddings_url 'https://zenodo.org/records/17795871/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layer0.backup?download=1'
-
-   # Explicitly use Final + intermediate layers (larger, more detailed)
-   fantasia initialize --config ./fantasia/config.yaml \
-     --embeddings_url 'https://zenodo.org/records/17793273/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layers_3Frist_3Last.backup?download=1'
+     --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
 
 
 Query Embeddings (experiment-local)
