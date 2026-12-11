@@ -137,7 +137,3 @@ prub_all_models_k1_cosine_no_topgo.log
 # Local reduced sample files
 data_sample/*_10random.*
 data_sample/PRUB1_longiso.pep
-
-# Reference database builds and the archived GOA November 2026 run
-/reference-builds/
-/lookup-goa-2026-11/

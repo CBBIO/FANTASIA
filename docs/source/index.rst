@@ -1,4 +1,4 @@
-FANTASIA 4.2.0
+FANTASIA 4.1.1
 ==============
 
 **Functional annotation through protein-language-model embedding similarity.**
@@ -21,7 +21,7 @@ New user?
 
 .. note::
 
-   Full FANTASIA requires service deployment and an approximately 8.5 GiB
+   Full FANTASIA requires service deployment and an approximately 3.1 GB
    reference download before the first annotation. It is not a five-minute
    standalone demonstration.
 

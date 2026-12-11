@@ -7,6 +7,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: [ "3.12"]
+        poetry-version: ["1.4.0"]
         os: [ubuntu-22.04 ]
     runs-on: ${{ matrix.os }}
     steps:
@@ -14,19 +15,18 @@ jobs:
       - uses: actions/setup-python@v4
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install test dependencies
-        shell: bash
+      - name: Run image
+        uses: abatilo/actions-poetry@v2
+        with:
+          poetry-version: ${{ matrix.poetry-version }}
+      - name: install dependecies
         run: | 
-          torch_packages=(torch==2.11.0+cpu torchvision==0.26.0+cpu)
-          python -m pip install --upgrade pip
-          python -m pip install --no-deps --index-url https://download.pytorch.org/whl/cpu "${torch_packages[@]}"
-          python -m pip install . "${torch_packages[@]}" 'pytest>=7.2.2,<8' 'coverage[toml]>=7.2.1,<8'
-          python -m pip check
+              poetry install 
+              pip3 install coverage
+              pip3 install pytest
 
-      - name: Run tests and coverage
-        run: |
-          python -m coverage run --source=fantasia -m pytest tests
-          python -m coverage report -m
+      - name: test
+        run: poetry run task coverage
 
 
       - name: Upload coverage reports to Codecov

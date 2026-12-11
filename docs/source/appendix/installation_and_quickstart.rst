@@ -154,16 +154,13 @@ For CPU-only deployments, set ``embedding.device: cpu`` and
 5) Initialize the database
 ==========================
 
-Download and restore the GOA November 2026 backup. See
-:doc:`../getting_started/reference_data` for compatibility and provenance.
-
 .. code-block:: bash
 
    poetry run fantasia initialize \
      --config ./config/prott5_test.yaml \
      --base_directory ./lookup \
      --log_path ./lookup/logs \
-     --embeddings_url 'https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1'
+     --embeddings_url 'https://zenodo.org/records/17795871/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layer0.backup?download=1'
 
 During initialization, the reference dump is downloaded and restored into the
 configured PostgreSQL database. This operation resets the database's ``public``

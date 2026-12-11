@@ -45,7 +45,7 @@ Use these conservative starting recommendations for one model at a time:
      - 24 GB recommended
 
 These values are operational guidance rather than guaranteed minima. The
-GOA November 2026 backup is approximately 8.5 GiB, and
+final-layer and multilayer downloads are approximately 3.1 and 17.1 GB, but
 restored PostgreSQL data, model caches, embeddings and results require much
 more space than the compressed archive. Uncapped long sequences may exceed the
 listed VRAM. See `Resource requirements <../performance/resource_requirements.rst>`_.

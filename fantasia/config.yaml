@@ -43,11 +43,17 @@ delete_queues: true           # bool | Drop queues on boot/teardown to avoid sta
 # External data source (optional)
 # URL used by `fantasia initialize` to preload a DB dump or lookup tables
 #
-# See docs/source/getting_started/reference_data.rst for the GOA November
-# 2026 multilayer backup and its PIS compatibility requirement.
+# Available options:
+# 1. Final layer only (smaller, faster to load) [default]
+#    https://zenodo.org/records/17795871/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layer0.backup?download=1
+#
+# 2. Final + intermediate layers (larger, more detailed embeddings)
+#    https://zenodo.org/records/17793273/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layers_3Frist_3Last.backup?download=1
+#
 # Leave empty to skip the preload step.
 # ------------------------------------------------------------------------------
-# embeddings_url: "https://zenodo.org/records/25086406/files/fantasia-goa-2026-11-multilayer.backup?download=1"
+# embeddings_url: "https://zenodo.org/records/17795871/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layer0.backup?download=1"
+# embeddings_url: "https://zenodo.org/records/17793273/files/BioData_Dec25_esm2_prott5_prostt5_ankh3_large_esm3c_Layers_3Frist_3Last.backup?download=1"
 
 # ==============================================================================
 # Stage A — Embedding
